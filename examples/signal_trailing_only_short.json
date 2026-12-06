@@ -1,0 +1,9 @@
+{
+  "symbol": "ETHUSDT",
+  "side": "short",
+  "leverage": 5,
+  "entries": [2650, 2668, 2690, 2715],
+  "stop": 2745,
+  "trailing_from_gaps": "1.2:0.5",
+  "entry_ratios": [30, 30, 20, 20]
+}

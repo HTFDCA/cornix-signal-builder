@@ -1,0 +1,14 @@
+{
+  "symbol": "SOLUSDT",
+  "exchanges": "Bybit USDT",
+  "leverage": 5,
+  "leverage_type": "isolated",
+  "entries": [151.2, 150.1, 148.9, 147.6, 146.2],
+  "stop": 144.8,
+  "tps": [153.0, 155.0, 158.0],
+  "trail_tp": 0.5,
+  "stop_trailing": "breakeven",
+  "trigger": "target:1",
+  "entry_ratios": [30, 30, 15, 15, 10],
+  "tp_ratios": [50, 25, 25]
+}

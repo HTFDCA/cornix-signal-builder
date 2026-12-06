@@ -1,0 +1,20 @@
+#BTC/USDT
+
+Exchanges: Bybit USDT
+Signal Type: Regular (Long)
+Leverage: Isolated (10X)
+
+Entry Targets:
+1) 68250
+2) 67800
+
+Take-Profit Targets:
+1) 69000
+2) 70000
+
+Stop Targets:
+1) 66900
+
+Trailing Configuration:
+
+Stop: Moving 2 Target – Trigger: Target (1)
