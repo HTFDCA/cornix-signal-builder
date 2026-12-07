@@ -30,8 +30,6 @@ Usage:
   python3 cornix_signal.py build --json signal.json
   python3 cornix_signal.py build --symbol SOLUSDT --entries 151.2,150.1,148.9 --stop 146.5 \\
       --tps 153,155,158 --leverage 5 --stop-trailing breakeven --trigger target:1
-  python3 cornix_signal.py build --symbol SOONUSDT --entries 0.2452,0.24656,0.24982 --stop 0.2637 \\
-      --leverage 5 --trailing-from-gaps 1.2:0.5
   python3 cornix_signal.py validate signal.txt
 
 Exit code 0 = valid (warnings allowed), 1 = errors. Not financial advice.
@@ -124,19 +122,6 @@ def normalize(p):
     if not s["side"] and s["entries"] and s["stop"] is not None:
         s["side"] = "long" if s["stop"] < s["entries"][0] else "short"
     s["pair_style"] = s.get("pair_style") or "slash"
-    return s
-
-
-def trailing_from_gaps(s, mult, frac):
-    """Our DCA exit rule: Percent Below Highest, trigger = smallest entry gap x mult, trail = frac x trigger."""
-    e = s["entries"]
-    if len(e) < 2:
-        raise ValueError("--trailing-from-gaps needs at least 2 entries")
-    gap = min(abs(b / a - 1) * 100 for a, b in zip(e, e[1:]))
-    trig = round(gap * mult, 3)
-    s["stop_trailing"] = "percent_below_highest"
-    s["stop_trailing_pct"] = round(trig * frac, 3)
-    s["trigger"] = ("percent", trig)
     return s
 
 
@@ -483,9 +468,7 @@ def main():
     b.add_argument("--stop-trailing", choices=list(STOP_TYPES))
     b.add_argument("--stop-trailing-pct", type=float, help="percent for percent_below_highest / _triggers")
     b.add_argument("--trigger", help="target:N or percent:X")
-    b.add_argument("--trailing-from-gaps", help="MULT:FRAC - Percent Below Highest with trigger = smallest entry gap "
-                                                 "x MULT and trail = FRAC x trigger (e.g. 1.2:0.5)")
-    b.add_argument("--entry-ratios", help="for the metrics only, e.g. 30,30,15,10,8,7")
+    b.add_argument("--entry-ratios", help="for the metrics only, e.g. 40,30,30")
     b.add_argument("--tp-ratios", help="for the checks only, e.g. 50,25,25")
     b.add_argument("--pair-style", choices=["slash", "raw"], help="#BTC/USDT (default) or #BTCUSDT")
     b.add_argument("--out", help="write the signal text to this file")
@@ -514,7 +497,7 @@ def main():
     if args.json:
         p.update(json.loads(Path(args.json).read_text(encoding="utf-8")))
     for k, val in vars(args).items():
-        if k in ("cmd", "json", "out", "trailing_from_gaps") or val in (None, False):
+        if k in ("cmd", "json", "out") or val in (None, False):
             continue
         if k in ("entries", "tps", "entry_ratios", "tp_ratios"):
             val = floats(val)
@@ -523,10 +506,6 @@ def main():
         if isinstance(p.get(k), str):
             p[k] = floats(p[k])
     s = normalize(p)
-    tfg = args.trailing_from_gaps or p.get("trailing_from_gaps")
-    if tfg:
-        m_, _, f_ = str(tfg).partition(":")
-        s = trailing_from_gaps(s, float(m_), float(f_ or 0.5))
     err, warn = validate(s)
     text = build_text(s)
     print(text)

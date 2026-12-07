@@ -65,13 +65,6 @@ def test_zone_and_market():
     assert "Buy at current price" in text and "Sell at" not in text
 
 
-def test_trailing_from_gaps():
-    s = C.normalize(dict(symbol="SOONUSDT", side="short", entries=[0.2452, 0.246563801, 0.2498235654], stop=0.263712))
-    s = C.trailing_from_gaps(s, 1.2, 0.5)
-    text = C.build_text(s)
-    assert "Stop: Percent Below Highest (0.334%) - Trigger: Percent (0.667%)" in text, text
-
-
 def test_parse_roundtrip_and_dash():
     s, _, text = build(symbol="SOLUSDT", entries=[151.2, 150.1], stop=146.5, tps=[153, 155], leverage=5,
                        stop_trailing="percent_below_highest", stop_trailing_pct=0.4, trigger="percent:0.8")

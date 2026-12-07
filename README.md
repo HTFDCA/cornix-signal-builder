@@ -16,7 +16,6 @@ checks every rule from the Cornix docs.
   - Stop: **Breakeven**, **Moving Target**, **Moving 2 Target**, **Percent Below Highest**, **Percent Below Triggers**
   - Triggers: `Target (n)` or `Percent (x%)`, with the Cornix rules for each type
 - Amount / risk lines (`Amount per trade 5%`, `Risk 1% of your portfolio`)
-- DCA helper: trailing stop from the entry gaps (`--trailing-from-gaps 1.2:0.5`)
 
 ## What it checks
 
@@ -94,8 +93,9 @@ parser; if something stops parsing, open an issue.
 ## Who made this
 
 Made by **HTF Adaptive DCA Signals** — every signal in our channel is built with this exact format.
-See also our [DCA backtester](https://github.com/HTFDCA/dca-backtester) and
-[trade results video](https://github.com/HTFDCA/trade-results-video) skills.
+See also our [DCA backtester](https://github.com/HTFDCA/dca-backtester),
+[trade results video](https://github.com/HTFDCA/trade-results-video) and
+[AI Cornix autotrader](https://github.com/HTFDCA/ai-cornix-autotrader) (let an AI agent trade through Cornix) skills.
 
 - Telegram channel: https://t.me/freesignalsch
 - Auto-trade the signals with Cornix: https://dashboard.cornix.io/register/E2B9CD75

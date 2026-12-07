@@ -32,9 +32,6 @@ Trailing options (Cornix syntax, the script writes the exact lines under "Traili
 | `--stop-trailing percent_below_highest --stop-trailing-pct 0.4 --trigger percent:0.8` | `Stop: Percent Below Highest (0.4%) - Trigger: Percent (0.8%)` | target or percent trigger |
 | `--stop-trailing percent_below_triggers --stop-trailing-pct 0.4 --trigger target:1` | `Stop: Percent Below Triggers (0.4%) - Trigger: Target (1)` | target or percent trigger |
 
-`--trailing-from-gaps 1.2:0.5` sets a DCA exit without take-profits: Percent Below Highest, trigger = smallest gap
-between entries x 1.2, trail = half of it.
-
 Entry / take-profit RATIOS are not read by Cornix from a free-text signal (they come from the channel's trading
 configuration). Pass `--entry-ratios` / `--tp-ratios` only to get correct metrics, and tell the user to set the same
 ratios in Cornix.
