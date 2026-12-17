@@ -120,6 +120,13 @@ def test_price_scale():
     assert s["entries"] == [0.0003] and s["stop"] == 0.00027
 
 
+
+def test_one_letter_symbol():
+    s, err, _, _ = parsed("# QUSDT\nSignal Type: Regular (Short)\nEntry Targets:\n1) 0.02223\n2) 0.02252\n"
+                          "Stop loss:\n0.02365")
+    assert s["symbol"] == "QUSDT" and s["stop"] == 0.02365 and not err, (s["symbol"], err)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
