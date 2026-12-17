@@ -21,6 +21,13 @@ Supported (Cornix Signal Posting docs):
       Stop: Percent Below Triggers (p%) - Trigger: Target (n) | Percent (x%)
   * amount / risk lines ("Amount per trade 5%", "Risk 1% of your portfolio"), default cap 20 %
 
+Parser (validate mode / parse_signal) reads the Cornix keywords: pair "#BTC/USDT", "BTC/USDT", "BTCUSDT";
+"Buy" / "Entry" / "Entry zone" / "Buy zone" / "Enter above" / "Enter below" (breakout) / "Buy at current price";
+"Take Profit" / "TP" / "Target" / "Sell"; "Stop" / "SL" / "Stop loss"; prices on one line ("Buy 100 300 200 400",
+sorted by direction like Cornix) or numbered ("1) 100"); "Leverage" / "Lev" / "Long Cross x20";
+"Amount 5%" / "Risk management 1%" / "RM: 10%". Prices without decimals ("30K" for 0.0003, "4256" for 0.4256)
+are moved by a power of 10 to the signal's median price, or to --ref-price.
+
 Cornix also limits a channel to 7 published signals per minute.
 
 Entry and take-profit RATIOS are not parsed from a free-text signal by Cornix; they are set in the
@@ -323,40 +330,42 @@ def to_num(t):
     return float(t[:-1]) * 1000 if t[-1:] in "kK" else float(t)
 
 
+QUOTES = ("USDT", "USDC", "BUSD", "USD", "BTC", "ETH")
+PAIR_SLASH_RE = re.compile(r"#?\$?\b([A-Z0-9]{2,20})\s*/\s*(USDT|USDC|BUSD|USD|BTC|ETH)\b")
+PAIR_RAW_RE = re.compile(r"#?\$?\b([A-Z0-9]{2,20}?)(USDT|USDC|BUSD)(?:\.P|PERP)?\b")
+ENTRY_RE = re.compile(r"^(enter\s+above|enter\s+below|entry\s+zone|buy\s+zone|entry\s+targets?|entries|entry\s*price"
+                      r"|entry|buy)\b\s*(.*)$")
+TP_RE = re.compile(r"^(take[-\s]?profit\s+targets?|take[-\s]?profits?|targets?|tp\s*\d*|sell)\b\s*(.*)$")
+STOP_RE = re.compile(r"^(stop\s+targets?|stop[-\s]?loss|stop|sl)\b\s*(.*)$")
+DIRECT_LEV_RE = re.compile(r"^(long|short)\s+(cross|isolated)\s*\(?\s*x?\s*(\d+(?:\.\d+)?)\s*x?\s*\)?")
+ENUM_RE = re.compile(r"^\(?\d{1,2}\s*(?:[\):]|\.(?=\s))\s*")      # "1)", "1:", "1. " - not "0.5"
+
+
+def _nums(rest):
+    rest = ENUM_RE.sub("", rest.lstrip(" :-=").strip())     # "1: 100", "1) 100", "2. 100"
+    rest = re.sub(NUM + r"\s*%", " ", rest)                     # "(5%)" next to a price is not a price
+    return [to_num(x) for x in re.findall(NUM, rest)]
+
+
+def _pct_after(low, pattern):
+    m = re.search(pattern + r"\D{0,40}?(" + NUM + r")\s*%", low)
+    return float(m.group(1)) if m else None
+
+
 def parse_text(text):
-    s = {"entries": [], "tps": [], "stop": None, "raw_issues": []}
+    """Parse a free-text signal the way the Cornix parser reads it (keywords from help.cornix.io).
+
+    Returns a dict for normalize() plus "raw_issues" (strings) and "notes" (what was inferred)."""
+    s = {"entries": [], "tps": [], "stop": None, "raw_issues": [], "notes": []}
     if "—" in text or "–" in text:
         s["raw_issues"].append("long dash (– or —) found: Cornix needs a standard hyphen (-)")
-    lines = [l.strip() for l in text.splitlines()]
     sec = None
     trailing = False
-    for l in lines:
+    sort_entries = False
+    for raw in text.splitlines():
+        l = re.sub(r"^[^\w#$(]+", "", raw.strip()).strip()   # leading emoji / bullets
         low = l.lower()
         if not l:
-            continue
-        m = re.match(r"^#?\s*([A-Z0-9]+)\s*/?\s*(USDT|USDC|BUSD|USD|BTC|ETH)\b", l.lstrip("#").upper()) \
-            if l.startswith("#") else None
-        if m:
-            s["symbol"] = m.group(1) + m.group(2)
-            continue
-        if low.startswith("exchanges"):
-            s["exchanges"] = l.split(":", 1)[-1].strip()
-            continue
-        if low.startswith("signal type"):
-            s["signal_type"] = "breakout" if "breakout" in low else "regular"
-            if "long" in low:
-                s["side"] = "long"
-            elif "short" in low:
-                s["side"] = "short"
-            continue
-        if low.startswith("leverage") or low.startswith("lev"):
-            mm = re.search(r"(\d+(?:\.\d+)?)\s*x", low)
-            if mm:
-                s["leverage"] = float(mm.group(1))
-            s["leverage_type"] = "cross" if "cross" in low else "isolated"
-            continue
-        if low.startswith("trailing configuration"):
-            trailing, sec = True, None
             continue
         if trailing:
             mm = re.match(r"entry:\s*percentage\s*\(\s*(" + NUM + r")\s*%\s*\)", low)
@@ -370,8 +379,7 @@ def parse_text(text):
             mm = re.match(r"stop:\s*([a-z0-9 ]+?)\s*(?:\(\s*(" + NUM + r")\s*%\s*\))?\s*-\s*trigger:\s*"
                           r"(target|percent)\s*\(\s*(" + NUM + r")\s*%?\s*\)", low)
             if mm:
-                name = mm.group(1).strip().replace(" ", "_").replace("2_target", "2_target")
-                s["stop_trailing"] = name
+                s["stop_trailing"] = mm.group(1).strip().replace(" ", "_")
                 s["stop_trailing_pct"] = float(mm.group(2)) if mm.group(2) else None
                 s["trigger"] = (mm.group(3), int(float(mm.group(4))) if mm.group(3) == "target" else float(mm.group(4)))
                 continue
@@ -379,29 +387,85 @@ def parse_text(text):
                 s["raw_issues"].append(f"trailing line not in the Cornix format: '{l}'")
                 continue
             trailing = False                 # any other line ends the trailing block
+        if low.startswith("trailing configuration"):
+            trailing, sec = True, None
             continue
-        if re.match(r"^(entry zone|entry targets|entries|entry|buy)\b", low):
+        # symbol: "#BTC/USDT", "BTC/USDT", "#BTCUSDT", "BTCUSDT" anywhere in a line (first one wins)
+        if not s.get("symbol"):
+            m = PAIR_SLASH_RE.search(l.upper()) or PAIR_RAW_RE.search(l.upper())
+            if m and not ENTRY_RE.match(low) and not TP_RE.match(low) and not STOP_RE.match(low):
+                s["symbol"] = m.group(1) + m.group(2)
+                rest = l.upper()[m.end():]
+                if re.search(r"\bLONG\b", rest) or re.search(r"\bSHORT\b", rest):
+                    s["side"] = "long" if re.search(r"\bLONG\b", rest) else "short"
+                if not re.search(r"\d", rest.replace(m.group(0), "")):
+                    continue
+        if low.startswith("exchange"):
+            s["exchanges"] = l.split(":", 1)[-1].strip()
+            continue
+        if low.startswith("signal type") or low.startswith("trade type"):
+            s["signal_type"] = "breakout" if "breakout" in low else "regular"
+            if "long" in low:
+                s["side"] = "long"
+            elif "short" in low:
+                s["side"] = "short"
+            continue
+        mm = DIRECT_LEV_RE.match(low)                      # "Long Cross x20", "Short Isolated x5"
+        if mm:
+            s["side"], s["leverage_type"], s["leverage"] = mm.group(1), mm.group(2), float(mm.group(3))
+            continue
+        if re.match(r"^lev(erage)?\b", low):
+            mm = re.search(r"(\d+(?:\.\d+)?)\s*x|x\s*(\d+(?:\.\d+)?)", low)
+            if mm:
+                s["leverage"] = float(mm.group(1) or mm.group(2))
+            s["leverage_type"] = "cross" if "cross" in low else "isolated"
+            continue
+        if re.fullmatch(r"(long|short)", low):
+            s["side"] = low
+            continue
+        # amount / risk lines (Cornix: first number of a range; default cap 20 %)
+        if re.match(r"^(amount|invest up to|capital invested)", low):
+            v = _pct_after(low, r"(?:amount(?:\s+per\s+trade)?|invest up to|capital invested)")
+            if v is not None:
+                s["risk_pct" if re.search(r"%\s*risk", low) else "amount_pct"] = v
+            continue
+        if re.match(r"^(risk management|rm\b)", low) or re.match(r"^risk\b.*%.*\b(portfolio|balance)", low):
+            v = _pct_after(low, r"(?:risk management|rm|risk)")
+            if v is not None:
+                s["risk_pct"] = v
+            continue
+        m = ENTRY_RE.match(low)
+        if m:
+            key, rest = m.group(1), l[len(l) - len(m.group(2)):] if m.group(2) else ""
             sec = "entries"
-            if "zone" in low:
+            if key.startswith("enter above") or key.startswith("enter below"):
+                s["signal_type"] = "breakout"
+                s["side"] = "long" if "above" in key else "short"
+            if "zone" in key or re.match(r"^\s*:?\s*zone\b", rest.lower()):
                 s["entry_zone"] = True
-            if "current price" in low:
+                rest = re.sub(r"(?i)^\s*:?\s*zone", "", rest)
+            if "current price" in low or re.search(r"\b(cmp|market|now)\b", rest.lower()):
                 s["market_entry"] = True
-            rest = l.split(":", 1)[1] if ":" in l else ""
-            s["entries"] += [to_num(x) for x in re.findall(NUM, rest)]
+            vals = _nums(rest)
+            if len(vals) > 1 and not s.get("entry_zone") and s.get("signal_type") != "breakout":
+                sort_entries = True
+            s["entries"] += vals
             continue
-        if re.match(r"^(take-profit targets|take profit|targets?|tp\d*|sell)\b", low):
+        m = TP_RE.match(low)
+        if m:
             sec = "tps"
-            rest = l.split(":", 1)[1] if ":" in l else ""
-            s["tps"] += [to_num(x) for x in re.findall(NUM, rest)]
+            s["tps"] += _nums(l[len(l) - len(m.group(2)):] if m.group(2) else "")
             continue
-        if re.match(r"^(stop targets|stop loss|stop|sl)\b", low):
+        m = STOP_RE.match(low)
+        if m:
             sec = "stop"
-            rest = l.split(":", 1)[1] if ":" in l else ""
-            vals = re.findall(NUM, rest)
+            vals = _nums(l[len(l) - len(m.group(2)):] if m.group(2) else "")
             if vals:
-                s["stop"] = to_num(vals[0])
+                if s["stop"] is not None:
+                    s["raw_issues"].append("more than one stop target: Cornix uses a single stop")
+                s["stop"] = vals[0]
             continue
-        mm = re.match(r"^\d+\)\s*(" + NUM + r")(?:\s*-\s*(" + NUM + r"))?", l)
+        mm = re.match(r"^\d{1,2}\s*(?:[\):]|\.(?=\s))\s*(" + NUM + r")(?:\s*-\s*(" + NUM + r"))?\s*(?:\(.*\))?$", l)
         if mm and sec:
             vals = [to_num(mm.group(1))] + ([to_num(mm.group(2))] if mm.group(2) else [])
             if sec == "entries":
@@ -422,9 +486,74 @@ def parse_text(text):
             elif s["stop"] is None:
                 s["stop"] = v_
             continue
-        if sec in ("entries",) and re.fullmatch(NUM + r"\s*-\s*" + NUM, l):
+        if sec == "entries" and re.fullmatch(NUM + r"\s*-\s*" + NUM, l):
             s["entries"] += [to_num(x) for x in re.findall(NUM, l)]
+            continue
+        sec = None if not re.search(r"\d", l) else sec      # a text line ends a numbered block
+    if s.get("signal_type") == "breakout" and len(s["entries"]) == 2:
+        s["entries"] = sorted(s["entries"])
+    # "Buy 100 300 200 400": Cornix sorts the prices by the trade direction (E1 = nearest)
+    if sort_entries and len(s["entries"]) > 1:
+        side = s.get("side")
+        if not side and s["stop"] is not None:
+            side = "long" if s["stop"] < min(s["entries"]) else "short"
+        if side:
+            s["entries"] = sorted(s["entries"], reverse=(side == "long"))
+            s["notes"].append("entries on one line sorted by direction (as Cornix does)")
     return s
+
+
+def fix_price_scale(s, ref_price=None, tolerance=0.5, outlier=0.8):
+    """Fix prices written without decimals or leading zeros (Cornix: 0.00030000 may be written 30000 / 30K;
+    channels also write 4256 for 0.4256). Each price is moved by a power of 10 to the reference:
+    the current exchange price if given, otherwise the median price of the signal.
+    Only clear outliers move: |log10(price/ref)| > outlier (0.8 = more than ~6x away), and only if the shifted
+    price lands within tolerance (0.5 = ~3.2x) of the reference. Returns a list of notes."""
+    prices = [x for x in s["entries"] + s["tps"] + ([s["stop"]] if s["stop"] is not None else []) if x and x > 0]
+    if not prices:
+        return []
+    ref = float(ref_price) if ref_price else sorted(prices)[len(prices) // 2]
+    notes = []
+
+    def fix(p):
+        if not p or p <= 0:
+            return p
+        if abs(math.log10(p / ref)) <= outlier:
+            return p
+        n = round(math.log10(ref / p))
+        q = p * 10 ** n
+        if abs(math.log10(q / ref)) > tolerance:
+            return p
+        q = float(f"{q:.12g}")
+        notes.append(f"price {fmt_price(p)} read as {fmt_price(q)} (x10^{n}, reference {fmt_price(ref)})")
+        return q
+
+    s["entries"] = [fix(x) for x in s["entries"]]
+    s["tps"] = [fix(x) for x in s["tps"]]
+    if s["stop"] is not None:
+        s["stop"] = fix(s["stop"])
+    if ref_price:
+        far = [p for p in s["entries"][:1] if abs(math.log10(p / ref)) > tolerance]
+        if far:
+            notes.append(f"E1 {fmt_price(far[0])} is far from the reference price {fmt_price(ref)}: wrong symbol?")
+    return notes
+
+
+def parse_signal(text, ref_price=None):
+    """Text -> (normalized signal, errors, warnings, notes). For other tools (e.g. a channel auditor)."""
+    dash = "—" in text or "–" in text
+    raw = parse_text(text.replace("—", "-").replace("–", "-"))
+    issues, notes = raw.pop("raw_issues"), raw.pop("notes")
+    notes += fix_price_scale(raw, ref_price)
+    s = normalize(raw)
+    err, warn = validate(s)
+    if dash:
+        err.insert(0, "long dash (– or —) found: Cornix needs a standard hyphen (-); lines with it are ignored")
+    if not s["entries"] and not s["market_entry"] or (s["stop"] is None and not s["tps"]):
+        err.insert(0, "Cornix needs an entry keyword (Buy / Entry) and a Sell / Stop keyword with prices")
+    err = [m for m in issues if m.startswith("trailing line")] + err
+    warn = [m for m in issues if not m.startswith("trailing line")] + warn
+    return s, err, warn, notes
 
 
 # ======================================================
@@ -474,23 +603,17 @@ def main():
     b.add_argument("--out", help="write the signal text to this file")
     v = sub.add_parser("validate", help="check an existing signal text")
     v.add_argument("file", help="text file with the signal ('-' = stdin)")
+    v.add_argument("--ref-price", type=float, help="current exchange price: fixes prices written without decimals "
+                                                     "(4256 -> 0.4256, 30K -> 0.0003)")
     args = ap.parse_args()
 
     if args.cmd == "validate":
         text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
-        dash = "—" in text or "–" in text
-        raw = parse_text(text.replace("—", "-").replace("–", "-"))   # parse as if fixed, report the dash
-        issues = raw.pop("raw_issues")
-        s = normalize(raw)
-        err, warn = validate(s)
-        if dash:
-            err.insert(0, "long dash (– or —) found: Cornix needs a standard hyphen (-); lines with it are ignored")
-        err = [m for m in issues if m.startswith("trailing line")] + err
-        warn = [m for m in issues if not m.startswith("trailing line")] + warn
+        s, err, warn, notes = parse_signal(text, args.ref_price)
         print(f"parsed: {s['symbol'] or '?'} {s['side'] or '?'} | entries {len(s['entries'])} | TPs {len(s['tps'])} | "
               f"stop {fmt_price(s['stop']) if s['stop'] is not None else '-'} | leverage "
               f"{s['leverage'] if s['leverage'] is not None else '-'} | trailing stop {s['stop_trailing'] or '-'}")
-        print(report(s, err, warn))
+        print(report(s, err, warn, [f"NOTE: {n}" for n in notes]))
         sys.exit(1 if err else 0)
 
     p = {}

@@ -40,7 +40,13 @@ ratios in Cornix.
 
 ```bash
 python3 scripts/cornix_signal.py validate signal.txt
+python3 scripts/cornix_signal.py validate signal.txt --ref-price 0.43   # current price: fixes 4256 -> 0.4256
 ```
+
+The parser accepts the Cornix keywords in any common layout: `#BTC/USDT` or `BTCUSDT`, `Buy` / `Entry` /
+`Entry zone` / `Enter above|below` / `Buy at current price`, prices on one line or numbered, `TP` / `Target` /
+`Take Profit` / `Sell`, `Stop` / `SL`, `Leverage` / `Lev` / `Long Cross x20`, `Amount 5%`, `RM: 10%`, emoji in front.
+NOTE lines show what it inferred (sorted entries, rescaled prices) - mention them to the user.
 
 It parses the text, then reports errors (Cornix would reject or ignore something) and warnings (it would parse, but
 looks risky or unintended): stop on the wrong side, more than 10 targets, take-profit before E1, bad trigger targets,

@@ -17,6 +17,23 @@ checks every rule from the Cornix docs.
   - Triggers: `Target (n)` or `Percent (x%)`, with the Cornix rules for each type
 - Amount / risk lines (`Amount per trade 5%`, `Risk 1% of your portfolio`)
 
+## What it parses (validate mode)
+
+The parser reads a signal the way the Cornix parser does (keywords from the Cornix help center):
+
+- Pair: `#BTC/USDT`, `BTC/USDT`, `#BTCUSDT`, `BTCUSDT`
+- Entries: `Buy` / `Entry` / `Entry Targets`, `Entry zone` / `Buy zone 100-200`, `Enter above` / `Enter below`
+  (breakout), `Buy at current price`; prices on one line (`Buy 100 300 200 400` — sorted by direction, like Cornix)
+  or numbered (`1) 100`)
+- Take-profits: `Take Profit` / `TP` / `TP1:` / `Target` / `Sell`; stop: `Stop` / `SL` / `Stop loss`
+- Leverage: `Leverage: Isolated 5x`, `Lev 10x`, `Long Cross x20`; `LONG` / `SHORT` (optional, Cornix infers it)
+- `Amount 5%`, `Amount per trade 5%`, `Risk management 1%`, `RM: 10%` (first number of a range)
+- Emoji and bullets in front of the keywords are ignored
+- Prices without decimals: `30K` for 0.0003 (Cornix satoshi style) or `4256` for 0.4256 are moved by a power of 10 to
+  the signal's median price, or to the exchange price with `--ref-price 0.43`
+
+For other tools: `parse_signal(text, ref_price=None)` returns the parsed signal, errors, warnings and notes.
+
 ## What it checks
 
 Errors (Cornix would reject or ignore it): stop not beyond every entry, more than 10 targets, a take-profit on the stop
@@ -40,6 +57,7 @@ or *"Check this signal before I post it"*.
 ```bash
 python3 scripts/cornix_signal.py build --json examples/signal_dca_long.json
 python3 scripts/cornix_signal.py validate examples/signal_to_check.txt
+python3 scripts/cornix_signal.py validate my_signal.txt --ref-price 0.43   # fix prices written without decimals
 ```
 
 ## Example

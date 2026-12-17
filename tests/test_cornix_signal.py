@@ -79,6 +79,47 @@ def test_parse_roundtrip_and_dash():
     assert any("Target (2)" in e for e in err), err          # Moving 2 Target with Target (1)
 
 
+def parsed(text, ref=None):
+    return C.parse_signal(text, ref)
+
+
+def test_cornix_keywords_free_text():
+    # prices on one line, no colons, pair without '#', SL keyword, Sell as TP keyword
+    s, err, warn, notes = parsed("BTC/USDT\nBuy 100 300 200 400\nSell 450 500\nSL 90\nLev 10x")
+    assert not err, err
+    assert s["symbol"] == "BTCUSDT" and s["side"] == "long" and s["leverage"] == 10
+    assert s["entries"] == [400, 300, 200, 100], s["entries"]      # sorted by direction like Cornix
+    assert s["tps"] == [450, 500] and s["stop"] == 90
+    s, err, _, _ = parsed("#ETHUSDT SHORT\nEntry: 2000 - 2050\nTP1: 1900\nTP2: 1800\nStop Loss: 2150")
+    assert not err, err
+    assert s["side"] == "short" and s["entries"] == [2000, 2050] and s["tps"] == [1900, 1800] and s["stop"] == 2150
+
+
+def test_direct_leverage_breakout_zone_amount():
+    s, err, _, _ = parsed("SOL/USDT\nShort Isolated x5\nEnter below 100-98\nTarget 1: 95\nTarget 2: 90\nStop: 103")
+    assert not err, err
+    assert s["side"] == "short" and s["leverage"] == 5 and s["leverage_type"] == "isolated"
+    assert s["signal_type"] == "breakout" and len(s["entries"]) == 2
+    s, err, _, _ = parsed("#XRP/USDT\nBuy zone 0.50-0.52\nTake Profit 1: 0.55\nStop: 0.48\nAmount per trade 5%\n"
+                          "Risk management: Risk 1% - 1.5% of balance")
+    assert not err, err
+    assert s["entry_zone"] and s["entries"] == [0.5, 0.52] and s["amount_pct"] == 5 and s["risk_pct"] == 1
+    s, _, _, _ = parsed("🚀 #DOGE/USDT\n📍 Entry: 0.1 (40%)\n🎯 TP: 0.12\n⛔ Stop: 0.09\nRM: 10.0%")
+    assert s["entries"] == [0.1] and s["tps"] == [0.12] and s["stop"] == 0.09 and s["risk_pct"] == 10
+
+
+def test_price_scale():
+    # one price written without "0." inside an otherwise normal signal
+    s, err, _, notes = parsed("#ADA/USDT\nEntry: 0.4256\nTP: 0.44\nStop: 4100")
+    assert s["stop"] == 0.41 and notes and not err, (s["stop"], notes, err)
+    # whole signal without decimals: needs the exchange price
+    s, err, _, notes = parsed("#ADA/USDT\nEntry: 4256\nTP: 4400\nStop: 4100", ref=0.43)
+    assert s["entries"] == [0.4256] and s["tps"] == [0.44] and s["stop"] == 0.41, s
+    # satoshi style from the Cornix docs: 30K = 0.0003
+    s, _, _, _ = parsed("#ABC/BTC\nBuy 30K\nSell 33K\nStop 27K", ref=0.000301)
+    assert s["entries"] == [0.0003] and s["stop"] == 0.00027
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
