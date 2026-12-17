@@ -112,8 +112,9 @@ parser; if something stops parsing, open an issue.
 
 Made by **HTF Adaptive DCA Signals** — every signal in our channel is built with this exact format.
 See also our [DCA backtester](https://github.com/HTFDCA/dca-backtester),
-[trade results video](https://github.com/HTFDCA/trade-results-video) and
-[AI Cornix autotrader](https://github.com/HTFDCA/ai-cornix-autotrader) (let an AI agent trade through Cornix) skills.
+[trade results video](https://github.com/HTFDCA/trade-results-video),
+[AI Cornix autotrader](https://github.com/HTFDCA/ai-cornix-autotrader) (let an AI agent trade through Cornix) and
+[Telegram signal auditor](https://github.com/HTFDCA/telegram-signal-auditor) (audit any signal channel: claimed results vs candles) skills.
 
 - Telegram channel: https://t.me/freesignalsch
 - Auto-trade the signals with Cornix: https://dashboard.cornix.io/register/E2B9CD75
